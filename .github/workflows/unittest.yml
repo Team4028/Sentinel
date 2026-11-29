@@ -37,6 +37,10 @@ jobs:
                     echo "No new commits relative to main (likely fast-forward). Skipping CI."
                     exit 0
                 fi
+            
+            - name: Install UV
+              run: |
+                curl -LsSf https://astral.sh/uv/install.sh | sh
 
             - name: Set up python
               uses: actions/setup-python@v7

@@ -3,7 +3,7 @@ import random
 import re
 from typing import Any
 
-from src.apputils import PathUtils
+from .apputils import PathUtils
 
 from flask import Flask, abort
 from flask_login import LoginManager, UserMixin, current_user

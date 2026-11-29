@@ -15,3 +15,28 @@ Fully custom scouting data processing, analytics, and display backend written in
   - [Config Docs](https://github.com/Team4028/Sentinel/blob/main/config/config-scripting-docs.md)
   - [Grafana local setup](https://github.com/Team4028/Sentinel/blob/main/grafana-dashboard/grafana-import.md)
 </details>
+
+
+## Building
+
+> **__NOTE:__**
+>
+> Sentinel is built on python **3.14** with the uv package manager
+
+### Install dependencies
+```sh
+uv sync
+```
+
+### Run
+```sh
+uv run sentinel
+```
+
+### Build local docker images
+```sh
+docker compose --profile localbuild up
+```
+> **__NOTE:__**
+>
+> Building the docker images will require a .env file in the root directory, see the [example](./compose/.env)

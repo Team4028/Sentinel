@@ -4,8 +4,8 @@ from pathlib import Path
 import unittest
 import requests
 import sqlite3
-from src import app
-from src.apputils import PathUtils
+from .. import app
+from ..apputils import PathUtils
 
 def get_tables(conn):
     cursor = conn.execute("""

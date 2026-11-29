@@ -3,12 +3,17 @@ FROM python:3.14-slim
 # set WD to subdirectory of / so all the files aren't just hanging out in root
 WORKDIR /app
 
+# install uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# add venv to path for gunicorn
+ENV PATH="/app/.venv/bin:$PATH"
+
 # grab the requirements from the project
-COPY requirements.txt requirements.txt
+COPY pyproject.toml uv.lock ./
 
 # install the requirements
-RUN pip install -r requirements.txt
-RUN pip install gunicorn
+RUN uv sync --frozen --no-dev --no-install-project
+RUN uv pip install gunicorn
 
 # copy all of the necessary files from the project to the image
 COPY src src

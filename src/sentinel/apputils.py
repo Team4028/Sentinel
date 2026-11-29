@@ -1,4 +1,3 @@
-from enum import Enum
 import os
 import hashlib
 from pathlib import Path
@@ -43,7 +42,7 @@ class PathUtils:
 
             # config
             self.config_schema = Path(origin_path, "config", "schema.json")
-            self.config_file = Path(origin_path, "src", "config", "app-config.json")
+            self.config_file = Path(origin_path, "src", "sentinel", "config", "app-config.json")
 
             # Secrets and cache
             self.login_db = Path(origin_path, "secrets", "logins.db")
@@ -632,20 +631,6 @@ def data_in_exists() -> bool:
     return os.path.exists(
         PathUtils.file_set.data_in_file
     )
-
-def change_un_pwd_admin(current_secret_key: str, newun: str, newpwd: str) -> None:
-    """updates the username and password"""
-    os.makedirs("secrets", exist_ok=True)
-    with open(PathUtils.file_set.admin_file, "w") as f:
-        f.write("\n".join([newun.strip(), newpwd.strip(), current_secret_key.strip()]))
-
-
-def change_un_pwd_viewer(current_secret_key: str, newun: str, newpwd: str) -> None:
-    """updates the username and password"""
-    os.makedirs("secrets", exist_ok=True)
-    with open(PathUtils.file_set.viewer_file, "w") as f:
-        f.write("\n".join([newun.strip(), newpwd.strip(), current_secret_key.strip()]))
-
 
 def line_str_hash(row: str) -> str:
     """Hashes a line of text with sha256"""

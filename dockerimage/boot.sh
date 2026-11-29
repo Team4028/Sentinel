@@ -5,5 +5,5 @@ export PYTHONPATH=/app
 mkdir -p /app/log/gunicorn
 
 # DO NOT USE -w <NUMBER GREATER THAN 1> (all workers have seperate memory so everything kills itself)
-exec gunicorn -c gunicorn-conf.py -b :5000 --log-config /app/config/logging.conf scouting_app:app
+exec gunicorn -c gunicorn-conf.py -b :5000 --log-config /app/config/logging.conf 'scouting_app:app'
 # warning: NEEDS TO BE LF AND NOT CRLF

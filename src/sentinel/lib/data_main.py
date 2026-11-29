@@ -9,10 +9,10 @@ import os
 import json
 import numpy as np
 
-from src.lib.bs import eval_beakscript
-from src.lib.data_config import FANCY_FIL
-from src import apputils
-from src.apputils import PathUtils
+from .bs import eval_beakscript
+from .data_config import FANCY_FIL
+from .. import apputils
+from ..apputils import PathUtils
 from collections import defaultdict
 from collections.abc import Iterable
 import logging
@@ -906,7 +906,7 @@ class Processor:
             conn.commit()
 
     def __write_match_fields(self):
-        """ write the matches_fieids table """
+        """ write the matches_fields table """
         df = []
         for k, v in self.__matches.items():
             for matTeam in v.output_dict(self.config_data):

@@ -6,7 +6,7 @@ from jsonschema import Draft7Validator
 from pandas.testing import assert_series_equal
 import yaml
 
-from src.lib.bs import eval_beakscript, UnpackList
+from sentinel.lib.bs import eval_beakscript, UnpackList
 
 
 class TestBeakscript(unittest.TestCase):

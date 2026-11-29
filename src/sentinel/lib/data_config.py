@@ -1,8 +1,6 @@
-import os
-
 import yaml
 from enum import Enum
-from src.apputils import PathUtils
+from ..apputils import PathUtils
 import logging
 
 logger = logging.getLogger(__name__)

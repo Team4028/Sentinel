@@ -3,7 +3,7 @@ from flask import request, current_app
 from flask_login import login_required
 from enum import Enum
 
-from src.auth import require_admin
+from .auth import require_admin
 
 
 class EndpointAccess(Enum):

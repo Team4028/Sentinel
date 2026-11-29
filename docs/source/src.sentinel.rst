@@ -4,34 +4,34 @@ src package
 Submodules
 ----------
 
-src.app module
+src.sentinel.app module
 --------------
 
-.. automodule:: src.app
+.. automodule:: src.sentinel.app
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.apputils module
+src.sentinel.apputils module
 -------------------
 
-.. automodule:: src.apputils
+.. automodule:: src.sentinel.apputils
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.auth module
+src.sentinel.auth module
 ---------------
 
-.. automodule:: src.auth
+.. automodule:: src.sentinel.auth
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.endpoint\_schemas module
+src.sentinel.endpoint\_schemas module
 ----------------------------
 
-.. automodule:: src.endpoint_schemas
+.. automodule:: src.sentinel.endpoint_schemas
    :members:
    :show-inheritance:
    :undoc-members:
@@ -50,5 +50,5 @@ Subpackages
 .. toctree::
    :maxdepth: 4
 
-   src.lib
-   src.tests
+   src.sentinel.lib
+   src.sentinel.tests

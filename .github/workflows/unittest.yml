@@ -50,7 +50,9 @@ jobs:
               run: |
                   uv sync --frozen
             - name: Run unit tests
-              run: python -m unittest discover -s ./src/sentinel/tests -p "libtest.py" -v # Change libtest to *test when finished with other tests
+              run: |
+                source ./.venv/bin/activate
+                python -m unittest discover -s ./src/sentinel/tests -p "libtest.py" -v # Change libtest to *test when finished with other tests
             - name: Build docs
               run: |
                 git fetch --tags

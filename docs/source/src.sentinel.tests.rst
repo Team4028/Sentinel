@@ -1,21 +1,21 @@
-src.tests package
+src.sentinel.tests package
 =================
 
 Submodules
 ----------
 
-src.tests.apptest module
+src.sentinel.tests.apptest module
 ------------------------
 
-.. automodule:: src.tests.apptest
+.. automodule:: src.sentinel.tests.apptest
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.tests.libtest module
+src.sentinel.tests.libtest module
 ------------------------
 
-.. automodule:: src.tests.libtest
+.. automodule:: src.sentinel.tests.libtest
    :members:
    :show-inheritance:
    :undoc-members:
@@ -23,7 +23,7 @@ src.tests.libtest module
 Module contents
 ---------------
 
-.. automodule:: src.tests
+.. automodule:: src.sentinel.tests
    :members:
    :show-inheritance:
    :undoc-members:

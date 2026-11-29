@@ -1,37 +1,37 @@
-src.lib package
+src.sentinel.lib package
 ===============
 
 Submodules
 ----------
 
-src.lib.bs module
+src.sentinel.lib.bs module
 -----------------
 
-.. automodule:: src.lib.bs
+.. automodule:: src.sentinel.lib.bs
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.lib.data\_config module
+src.sentinel.lib.data\_config module
 ---------------------------
 
-.. automodule:: src.lib.data_config
+.. automodule:: src.sentinel.lib.data_config
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.lib.data\_main module
+src.sentinel.lib.data\_main module
 -------------------------
 
-.. automodule:: src.lib.data_main
+.. automodule:: src.sentinel.lib.data_main
    :members:
    :show-inheritance:
    :undoc-members:
 
-src.lib.mesh module
+src.sentinel.lib.mesh module
 -------------------
 
-.. automodule:: src.lib.mesh
+.. automodule:: src.sentinel.lib.mesh
    :members:
    :show-inheritance:
    :undoc-members:
@@ -39,7 +39,7 @@ src.lib.mesh module
 Module contents
 ---------------
 
-.. automodule:: src.lib
+.. automodule:: src.sentinel.lib
    :members:
    :show-inheritance:
    :undoc-members:

@@ -25,6 +25,8 @@ import pandas as pd
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_cors import CORS
 from werkzeug.wrappers.response import Response
+
+from sentinel.lib.remote_data import datasources, tba_datasources
 from .lib.data_main import Processor, Event
 from .lib import mesh
 from .lib.data_config import lex_config
@@ -241,12 +243,25 @@ def main(ret = False) -> None | Flask:
 
     auth.generate_login_db("admin", apputils.line_str_hash("admin"))
 
+    tba_data_loader = tba_datasources.TBADataSource(auth_key)
+
     # =======================================================
     # Parse field config and setup processor
     # =======================================================
     processor = Processor(
         skip_last_opr_fetching_for_testing,
-        auth_key,
+        datasources.StaticDataSupplier(
+            tba_data_loader.get_team_data,
+            tba_data_loader.get_schedule,
+            tba_data_loader.get_past_oprs,
+            tba_data_loader.load_robot_images
+        ),
+        datasources.DynamicDataSupplier(
+            tba_data_loader.get_ranks,
+            tba_data_loader.get_curr_oprs,
+            tba_data_loader.get_coprs,
+            tba_data_loader.get_match_vidoes
+        ),
         (
             app.config["YEAR"].split("_")[0]
             if "_" in app.config["YEAR"]
@@ -290,8 +305,7 @@ def main(ret = False) -> None | Flask:
             template_vars = {
                 "sentinel_url": url,
                 "grafana_url": app.config["GRAFANA_URL"],
-                "event_prefix": processor.event_key + "_",
-                "rp_query": (" + ".join(processor.__sb_rank_points) + " + ") if hasattr(processor, "__sb_rank_points") else ""
+                "event_prefix": processor.event_key + "_"
             }
             for k, v in processor.config_data["dash-panel"].items():
                 template_vars |= {k.lower() + "_headers": v}
@@ -1280,7 +1294,7 @@ def main(ret = False) -> None | Flask:
         team = int(app.config["TEAM"])
         if not processor.has_sched_data:
             return jsonify([""] * app.config["NEXT_N_MATCHES_NUMBER"])
-        for m in processor.tba_data_static.schedule:
+        for m in processor.tba_data_static.schedule.matches:
             if foundit:
                 if (
                     len(next_3) >= app.config["NEXT_N_MATCHES_NUMBER"]
@@ -1289,14 +1303,14 @@ def main(ret = False) -> None | Flask:
                 if (
                     team == -1  # if team == -1, just get the next 3
                     or (
-                        ("frc" + str(team)) in m["b"]
+                        ("frc" + str(team)) in m.b
                     )  # if team in this match, return it (blue)
                     or (
-                        ("frc" + str(team)) in m["r"]
+                        ("frc" + str(team)) in m.r
                     )  # if team in this match, return it (red)
                 ):
-                    next_3.append(m["k"])
-            elif m["k"] == curr_match:
+                    next_3.append(m.k)
+            elif m.k == curr_match:
                 foundit = True
         return jsonify(next_3)
 
@@ -1398,13 +1412,13 @@ def main(ret = False) -> None | Flask:
         _match = request.args.get("mkey", "")
         if not processor.has_sched_data:
             return jsonify({"k": "", "r": [""] * 3, "b": [""] * 3})
-        for mat in processor.tba_data_static.schedule:
-            if mat["k"] == _match:
+        for mat in processor.tba_data_static.schedule.matches:
+            if mat.k == _match:
                 return jsonify(
                     {
-                        "k": mat["k"],
-                        "r": list(map(int, mat["r"])),
-                        "b": list(map(int, mat["b"])),
+                        "k": mat.k,
+                        "r": list(map(int, mat.r)),
+                        "b": list(map(int, mat.b)),
                     }
                 )
         return "Error, match not in data", 404
@@ -1423,7 +1437,7 @@ def main(ret = False) -> None | Flask:
         """returns the list of matches in the currently loaded competition"""
         if not processor.has_sched_data:
             return jsonify([])
-        return jsonify(list(map(lambda m: m["k"], processor.tba_data_static.schedule)))
+        return jsonify(list(map(lambda m: m.k, processor.tba_data_static.schedule.matches)))
 
 
     @app.get("/events-from-team")
@@ -1655,7 +1669,7 @@ def main(ret = False) -> None | Flask:
             if not apputils.test_tba_key(auth_key):  # health check
                 return "Bad TBA key", 400
             apputils.set_auth_key(auth_key)
-            processor.tba_key = auth_key
+            tba_data_loader.tba_key = auth_key
             return "", 200
         except Exception as e:
             return apputils.exception_format(e), 500
@@ -1967,7 +1981,7 @@ def main(ret = False) -> None | Flask:
             return "File not found.", 404
         return Response(
             apputils.stream(file),
-            mimetype=("text/json" if ".json" in file else "text/csv"),
+            mimetype=("text/json" if ".json" in str(file.resolve()) else "text/csv"),
             headers={  # send over a file stream to be handled by the client XHR
                 "Content-Disposition": f"attachment; filename={os.path.basename(file)}"
             },

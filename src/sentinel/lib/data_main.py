@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from functools import reduce
 import operator
 import sqlite3
@@ -19,6 +20,7 @@ import logging
 from scipy.linalg import svd
 import statbotics
 import asyncio
+from .remote_data import datasources, tba_datasources
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +140,7 @@ class Event[ET]:
     current_handle_index_progress: float = 0.0
     global_lock = asyncio.Lock()
 
+    @staticmethod
     def get_event_progress():
         """ Returns a dictionary of events and information about them """
         keys = list(Event.event_progress.keys())
@@ -255,19 +258,23 @@ class Processor:
     NUM_TABLES = 5
 
     def __init__(
-        self, disable_last_opr, tba_key, year, config_data, load_from_cache=True
+        self, disable_last_opr,
+        static_data_loaders: datasources.StaticDataSupplier,
+        dynamic_data_loaders: datasources.DynamicDataSupplier,
+        year, config_data, load_from_cache=True
     ) -> None:
+        self.static_data_loaders = static_data_loaders
+        self.dynamic_data_loaders = dynamic_data_loaders
         self.disable_last_opr = disable_last_opr
-        self.tba_data_static = apputils.TBADataStatic()
-        self.tba_data_dyn = apputils.TBADataDynamic()
+        self.static_data = datasources.RemDataStatic()
+        self.dyn_data = datasources.RemDataDynamic()
         self.event_key = ""
-        self.tba_key, self.year = tba_key, year
-        self.__teams: dict[str, TeamStruct] = {}
+        self.year = year
+        self.__teams: dict[int, TeamStruct] = {}
         self.__sb = statbotics.Statbotics()
         self.has_sched_data = False
         self.__sb_epas = {}
         self.__sb_matches = []
-        self.__sb_rank_points = []
         self.__matches = {}
         self.config_data = config_data
         self.__load_in_event_data = Event[Callable[[], None]]("Load in event data")
@@ -280,7 +287,6 @@ class Processor:
         )
 
         self.__load_in_event_data += [
-            self.__get_year_sb_rankpoint_keys,
             self.__create_sql_tables,
             self.__load_remote_data_static,
             self.__write_match_schedule_file,
@@ -315,30 +321,30 @@ class Processor:
             self.__write_team_fields,
             self.__write_other_metrics,
         ]
-        self.sql_fields_match_base = [
-            "Red_1",
-            "Red_2",
-            "Red_3",
-            "Blue_1",
-            "Blue_2",
-            "Blue_3",
-            "Predict_R1_Score",
-            "Predict_R2_Score",
-            "Predict_R3_Score",
-            "Predict_B1_Score",
-            "Predict_B2_Score",
-            "Predict_B3_Score",
-            "Predict_Red_Score",
-            "Predict_Blue_Score",
-            "Predict_Winner",
-            "Statbotics_winner",
-            "Statbotics_red_win_prob",
-            "Statbotics_red_Score",
-            "Statbotics_blue_Score",
-        ]
 
         self.sql_fields = {
-            "matches": self.sql_fields_match_base,
+            "matches": [
+                "Red_1",
+                "Red_2",
+                "Red_3",
+                "Blue_1",
+                "Blue_2",
+                "Blue_3",
+                "Predict_R1_Score",
+                "Predict_R2_Score",
+                "Predict_R3_Score",
+                "Predict_B1_Score",
+                "Predict_B2_Score",
+                "Predict_B3_Score",
+                "Predict_Red_Score",
+                "Predict_Blue_Score",
+                "Predict_Winner",
+                "Statbotics_winner",
+                "Statbotics_red_win_prob",
+                "Statbotics_red_Score",
+                "Statbotics_blue_Score",
+                "Statbotics_est_rps",
+            ],
             "matches_depth_predictions": [
                 "attr_name",
                 "attr_value",
@@ -404,29 +410,8 @@ class Processor:
                     len(cursor.fetchall()) > 0
                 )  # if teams are loaded in there's at least scouted data
 
-    def __get_year_sb_rankpoint_keys(self):
-        """ Gets the statbotics names for the rankpoints of a current year """
-        def make_table_headers(rp):
-            return [f"Statbotics_red_{rp}", f"Statbotics_blue_{rp}"] 
-        try:
-            self.__sb_rank_points = [
-                x
-                for x in self.__sb.get_year(int(self.year))["percentiles"].keys()
-                if "rp" in x
-            ]
-        except:
-            self.__sb_rank_points = []
-
-        self.sql_fields["matches"] = self.sql_fields_match_base + [
-            th for rp in self.__sb_rank_points for th in make_table_headers(rp)
-        ]
-
     def __create_sql_tables(self):
         """ Creates sql tables for matches, matches_depth_predictions, matches_fields teams, and teams_fields """
-        def make_table_headers(rp):
-            return [f"Statbotics_red_{rp}", f"Statbotics_blue_{rp}"]
-
-        # Create Tables
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
             conn.executescript(f"""
                 DROP TABLE IF EXISTS matches;
@@ -451,8 +436,8 @@ class Processor:
                     Statbotics_winner TEXT,
                     Statbotics_red_win_prob REAL,
                     Statbotics_red_Score REAL,
-                    Statbotics_blue_Score REAL{',' if len(self.__sb_rank_points) > 0 else ''}
-                    {",\n".join([f"{th} REAL" for rp in self.__sb_rank_points for th in make_table_headers(rp)])}
+                    Statbotics_blue_Score REAL,
+                    Statbotics_est_rps INT
                 );
 
                 DROP TABLE IF EXISTS matches_depth_predictions;
@@ -554,13 +539,13 @@ class Processor:
                     self.event_key = row_dict["Match"].split("_")[0]
                 red = [row_dict[f"Red_{i+1}"] for i in range(3)]
                 blue = [row_dict[f"Blue_{i+1}"] for i in range(3)]
-                entry = {
-                    "k": row_dict["Match"],
-                    "r": list(map(str, red)),
-                    "b": list(map(str, blue)),
-                }
+                entry = datasources.ScheduleMatch(
+                    row_dict["Match"],
+                    list(map(int, red)),
+                    list(map(int, blue)),
+                )
                 matches.append(entry)
-            self.tba_data_static.schedule = matches
+            self.tba_data_static.schedule = datasources.EventSchedule(matches)
             if len(rows) > 0:
                 self.has_sched_data = True
 
@@ -573,19 +558,9 @@ class Processor:
             return
         try:
             logger.info("Loading TBA data...")
-            self.tba_data_static = apputils.load_tba_data_static(
-                self.event_key, self.tba_key, self.year, self.disable_last_opr
-            )
-            Event.current_handle_index_progress = 0.5
+            self.tba_data_static = datasources.load_static_data(self.static_data_loaders, self.event_key, self.year, self.disable_last_opr)
+            Event.current_handle_index_progress = 1
             self.has_sched_data = True
-            logger.info("Loading TBA images...")
-            try:
-                apputils.get_tba_images(
-                    self.tba_key, self.year, self.tba_data_static.teams
-                )
-                Event.current_handle_index_progress = 1.0
-            except Exception as e:
-                logger.warning(f"Error fetching images: {apputils.exception_format(e)}")
         except Warning as w:
             logger.warning(
                 f"Warning fetching remote data: {apputils.exception_format(w)}"
@@ -602,12 +577,7 @@ class Processor:
             return
         try:
             logger.info("Loading TBA data...")
-            self.tba_data_dyn = apputils.load_tba_data_dynamic(
-                self.event_key,
-                self.tba_key,
-                self.config_data,
-                self.tba_data_static.teams,
-            )
+            self.tba_data_dyn = datasources.load_dyn_data(self.dynamic_data_loaders, self.event_key, self.config_data["copr"], self.static_data.teams)
             Event.current_handle_index_progress = 0.33
         except Warning as w:
             logger.warning(
@@ -645,14 +615,14 @@ class Processor:
         """ Writes match schedule to the matches table """
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
             matches = []
-            for i, match in enumerate(self.tba_data_static.schedule):
+            for i, match in enumerate(self.tba_data_static.schedule.matches):
                 matches.append(
                     {
                         "MatchIdx": i + 1,
-                        "Match": match["k"],
+                        "Match": match.k,
                     }
-                    | {f"Red_{i + 1}": v for i, v in enumerate(match["r"])}
-                    | {f"Blue_{i + 1}": v for i, v in enumerate(match["b"])}
+                    | {f"Red_{i + 1}": v for i, v in enumerate(match.r)}
+                    | {f"Blue_{i + 1}": v for i, v in enumerate(match.b)}
                 )
             all_fields = self.sql_fields["matches"]
             Event.current_handle_index_progress = 0.5
@@ -685,22 +655,16 @@ class Processor:
     def __write_teams_file(self):
         """ Write teams to the teams table """
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
-            all_fields = self.sql_fields["teams"]
             for i, team in enumerate(self.tba_data_static.teams):
                 Event.current_handle_index_progress = i / len(
                     self.tba_data_static.teams
                 )
-                data = []
-                for field in all_fields:
-                    if field in list(self.tba_data_static.team_info.values())[0].keys():
-                        data.append(self.tba_data_static.team_info[team][field])
-                    else:
-                        data.append(None)
+                data = asdict(self.static_data.team_info[team])
                 conn.execute(
                     f"""
-                    INSERT OR REPLACE INTO teams (Team, {", ".join(all_fields)}) VALUES (?, {", ".join(['?'] * len(all_fields))})
+                    INSERT OR REPLACE INTO teams (Team, {", ".join(data.keys())}) VALUES (?, {", ".join(['?'] * len(data))})
                 """,
-                    [team] + data,
+                    [team] + list(data.values()),
                 )
             conn.commit()
 
@@ -709,7 +673,7 @@ class Processor:
         df = []
         for team in self.tba_data_static.teams:
             rank, avg_rp = (
-                self.tba_data_dyn.ranks[team]
+                (self.tba_data_dyn.ranks[team].rank, self.tba_data_dyn.ranks[team].avg_rp)
                 if team in self.tba_data_dyn.ranks
                 else (None, None)
             )
@@ -729,7 +693,7 @@ class Processor:
                         else None
                     ),
                     "Match_Videos": (
-                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1]['v']}\"", filter(lambda x: int(team) in x[1]['t'], self.tba_data_dyn.videos.items())))
+                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: int(team) in x[1].teams, self.tba_data_dyn.videos.items())))
                     )
                 }
             )
@@ -760,9 +724,9 @@ class Processor:
         """ write the teams_fields table """
         df = []
 
-        def get_coprs_safe(team: int) -> dict:
-            if team in self.tba_data_dyn.copr:
-                return self.tba_data_dyn.copr[team]
+        def get_coprs_safe(team: int) -> dict[str, float]:
+            if team in self.tba_data_dyn.coprs:
+                return self.tba_data_dyn.coprs[team]
             else:
                 return (
                     {c: 0.0 for c in self.config_data["copr"]}
@@ -808,7 +772,7 @@ class Processor:
     def __write_match_predictions_file(self):
         """ add score predictions to matches table """
         df = []
-        for match in self.tba_data_static.schedule:
+        for match in self.tba_data_static.schedule.matches:
             score = [
                 self.__get_match_pred_score(match, "b"),
                 self.__get_match_pred_score(match, "r"),
@@ -816,7 +780,7 @@ class Processor:
             colors_pretty = ["Blue", "Red"]
             df.append(
                 {
-                    "Match": match["k"],
+                    "Match": match.k,
                 }
                 | reduce(
                     operator.or_,
@@ -872,7 +836,13 @@ class Processor:
         Event.current_handle_index_progress = 0.5
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
             fields_to_write = list(df[0].keys())
+            rp_keys = [field for field in fields_to_write if "rp" in field]
+            est_rps = sum([float(fields_to_write[x]) for x in rp_keys])
+            for field in fields_to_write: fields_to_write.remove(field)
+            fields_to_write.append("est_rps")
+            match["est_rps"] = est_rps
             fields_to_write.remove("Match")
+            fields_to_write = [x for x in fields_to_write if f"Statbotics_{x}" in self.sql_fields["matches"]]
             for match in df:
                 conn.execute(
                     f"""
@@ -880,7 +850,7 @@ class Processor:
                     SET {", ".join([f"Statbotics_{x} = ?" for x in fields_to_write])}
                     WHERE Match = ?
                 """,
-                    [*(list(match.values())[1:]), match["Match"]],
+                    [*([match[x] for x in fields_to_write]), match["Match"]],
                 )
             conn.commit()
             Event.current_handle_index_progress = 1.0
@@ -915,9 +885,9 @@ class Processor:
                     {
                         "Match": next(
                             (
-                                x["k"]
-                                for x in self.tba_data_static.schedule
-                                if str(int(k)) in x["k"]
+                                x.k
+                                for x in self.tba_data_static.schedule.matches
+                                if str(int(k)) in x.k # TODO: what is this?
                             ),
                             f"practice_{int(k)}",
                         )
@@ -949,12 +919,12 @@ class Processor:
     def __write_match_depth_predictions(self):
         """ write matches_depth_predictions table """
         df = []
-        for match in self.tba_data_static.schedule:
+        for match in self.tba_data_static.schedule.matches:
             for color in ["b", "r"]:
                 for i in range(3):
-                    team = match[color][i].removeprefix("frc")
+                    team = (match.r if color == 'r' else match.b)[i]
                     dat = {
-                        "Match": match["k"],
+                        "Match": match.k,
                         "Color": color,
                         "Team": team,
                         "OPR": (
@@ -972,14 +942,14 @@ class Processor:
                     for copr in self.config_data["copr"]:
                         val = 0.0
                         if (
-                            len(self.tba_data_dyn.copr) > 0
-                            and int(team) in self.tba_data_dyn.copr
-                            and copr in self.tba_data_dyn.copr[int(team)]
+                            len(self.tba_data_dyn.coprs) > 0
+                            and int(team) in self.tba_data_dyn.coprs
+                            and copr in self.tba_data_dyn.coprs[int(team)]
                         ):
-                            val = self.tba_data_dyn.copr[int(team)][copr]
+                            val = self.tba_data_dyn.coprs[int(team)][copr]
                         dat |= {copr: val}
-                    if int(team) in self.__teams:
-                        teamO = self.__teams[int(team)].output_dict(self.config_data)
+                    if team in self.__teams:
+                        teamO = self.__teams[team].output_dict(self.config_data)
                         for field in self.config_data["deep-predict"]:
                             if field["source"] in teamO:
                                 dat |= {
@@ -1075,20 +1045,20 @@ class Processor:
             2,  # use 2 because %
         )
 
-    def get_team_pred_score(self, team):
+    def get_team_pred_score(self, team: int):
         """ Gets the predicted score of a team based on the p-metric in the config """
         score = 0
         source_string = self.config_data["p-metric"]["source"]
         if source_string == "OPR":
-            score = self.tba_data_dyn.oprs[int(team.removeprefix("frc"))]
+            score = self.tba_data_dyn.oprs[team]
         elif source_string == "Last_OPR":
-            score = self.tba_data_static.oprs[int(team.removeprefix("frc"))]
+            score = self.tba_data_static.oprs[team]
         elif source_string in self.config_data["copr"]:
-            score = self.tba_data_dyn.copr[int(team.removeprefix("frc"))][source_string]
+            score = self.tba_data_dyn.coprs[team][source_string]
         elif source_string == "EPA":
-            score = self.__sb_epas[int(team.removeprefix("frc"))]
-        elif int(team.removeprefix("frc")) in self.__teams:
-            score = self.__teams[int(team.removeprefix("frc"))].output_dict(
+            score = self.__sb_epas[team]
+        elif team in self.__teams:
+            score = self.__teams[team].output_dict(
                 self.config_data
             )[source_string]
         return score
@@ -1107,7 +1077,7 @@ class Processor:
                 {"Percent Teams Scouted": self.__get_percent_scouted()}, w, indent=4
             )
 
-    def delete_match_scouter(data_filepath: str, mn: str, si: str) -> None:
+    def delete_match_scouter(self, data_filepath: str, mn: str, si: str) -> None:
         """ Deletes a match from a scouter """
         df = pd.read_csv(data_filepath)
         df[~((df["MN"] == int(mn)) & (df["SI"] == si))].to_csv(
@@ -1387,7 +1357,7 @@ class Processor:
         """Reads the input data, performs the calculations specified in field-config.yaml, and outputs all of the output files"""
 
         if not self.has_sched_data:
-            return asyncio.sleep(0)
+            return
 
         if self.tba_data_static.teams == None or self.tba_data_static.schedule == None:
             await self.__periodic_calls.fire(logger.info)
@@ -1406,14 +1376,14 @@ class Processor:
         await self.__post_process_routine.fire(logger.info)
 
     def reload_match_videos(self):
-        self.tba_data_dyn.videos = apputils.get_event_videos(self.event_key, self.tba_key)
+        self.tba_data_dyn.videos = self.dynamic_data_loaders.video_loader.get_match_videos(self.event_key)
         for team in self.tba_data_static.teams:
             df = []
             df.append(
                 {
                     "Team": team,
                     "Match_Videos": (
-                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1]['v']}\"", filter(lambda x: int(team) in x[1]['t'], self.tba_data_dyn.videos.items())))
+                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: team in x[1].teams, self.tba_data_dyn.videos.items())))
                     )
                 }
             )

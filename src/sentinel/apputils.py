@@ -4,7 +4,7 @@ from pathlib import Path
 import secrets
 import shutil
 import traceback
-from typing import Any, Generator, Iterator
+from typing import Any, Callable, Generator, Iterator
 import base64
 import requests
 from datetime import date
@@ -24,6 +24,8 @@ import asyncio
 logger = logging.getLogger(__name__)
 
 ### TODO: make namespaces (classes) to organize these
+
+type Supplier[T] = Callable[[], T]
 
 class PathUtils:
     grafana_dashboard_posix_root = "/var/lib/grafana/dashboards"
@@ -65,7 +67,7 @@ class PathUtils:
         def set_origin(self, origin_path: Path):
             self.__init__(origin_path)
 
-    file_set = FileSet(".")
+    file_set = FileSet(Path('.'))
 
     search = file_set.search
     relative_to_origin = file_set.relative_to_origin
@@ -138,7 +140,6 @@ def has_internet() -> bool:
         return False
     return res.ok
 
-
 def tba_health() -> bool:
     """pings tba for 10 seconds and returns whether it's okay"""
     try:
@@ -147,22 +148,29 @@ def tba_health() -> bool:
         return False
     return res.ok
 
-
-def sched_sorter(match, event_key):  # sorting function
-        key = match.removeprefix(event_key + "_")
-        order = {"qm": 0, "sf": 1, "f": 2}
-
-        if key.startswith("qm"):
-            x = int(key[2:])
-            return (order["qm"], x, 0)
-        else:
-            m = re.match(r"(sf|f)(\d+)m(\d+)", key)  # match (s)f<x>m<y>
-            if m:
-                prefix, round, idx = m.groups()
-                return (order[prefix], int(round), int(idx))
-            else:
-                return (99, 0, 0)
-
+def test_tba_key(self) -> bool:
+        """pings tba/api/v3/status with the key given to see if the key is good"""
+        if self.tba_key == None or self.tba_key.strip() == "":  # dont bother testing an empty key
+            return False
+        if not tba_health():
+            raise Exception("Error testing tba key: no wifi")
+        # use time.time to force a refresh of the server and prevent caches from accepting junk keys
+        response = requests.get(
+            f"https://www.thebluealliance.com/api/v3/status?_={int(time.time()*1_000)}",
+            timeout=20,
+            headers={
+                "X-TBA-Auth-Key": self.tba_key,
+                "Cache-Control": "no-store, no-cache, max-age=0",
+                "Pragma": "no-cache",
+            },
+        )  # ping tba api
+        if response.status_code == 401:
+            return False
+        elif response.status_code == 200 or response.status_code == 304:
+            return True
+        raise Exception(
+            f"Error testing tba key: unexpected reseponse {response.status_code}: {response.text}"
+        )
 
 def yaml_check_schema_raise_errors(yamldata) -> None:
     with open(PathUtils.file_set.config_schema, "r") as f:
@@ -173,30 +181,6 @@ def yaml_check_schema_raise_errors(yamldata) -> None:
         messages = [f"{list(e.path)}: {e.message}" for e in errors]
         raise Exception(f"Schema validation failed:\n{'\n'.join(messages)}")
 
-
-def test_tba_key(key: str) -> bool:
-    """pings tba/api/v3/status with the key given to see if the key is good"""
-    if key == None or key.strip() == "":  # dont bother testing an empty key
-        return False
-    if not tba_health():
-        raise Exception("Error testing tba key: no wifi")
-    # use time.time to force a refresh of the server and prevent caches from accepting junk keys
-    response = requests.get(
-        f"https://www.thebluealliance.com/api/v3/status?_={int(time.time()*1_000)}",
-        timeout=20,
-        headers={
-            "X-TBA-Auth-Key": key,
-            "Cache-Control": "no-store, no-cache, max-age=0",
-            "Pragma": "no-cache",
-        },
-    )  # ping tba api
-    if response.status_code == 401:
-        return False
-    elif response.status_code == 200 or response.status_code == 304:
-        return True
-    raise Exception(
-        f"Error testing tba key: unexpected reseponse {response.status_code}: {response.text}"
-    )
 
 def get_tasks_snapshot(loop=None) -> dict:
     """
@@ -220,48 +204,6 @@ def clear_pictures() -> None:
     shutil.rmtree("photos")
     os.makedirs("photos", exist_ok=True)
 
-def get_event_videos(event_key, api_key):
-    match_videos = {}
-    logger.info(f"Fetch: https://thebluealliance.com/api/v3/event/{event_key}/matches")
-    response = requests.get(f"https://thebluealliance.com/api/v3/event/{event_key}/matches", headers={
-        "X-TBA-Auth-Key": api_key,
-    })
-
-    if response.ok and (js := response.json()):
-        for match in js:
-            match_videos[match["key"]] = {
-                "v": [f"https://youtube.com/watch?v={x["key"]}" for x in match["videos"] if x["type"] == "youtube"][0],
-                "t": list(map(lambda x: int(x.removeprefix("frc")), match["alliances"]["red"]["team_keys"] + match["alliances"]["blue"]["team_keys"]))
-            }
-    match_videos = dict(sorted(match_videos.items(), key=lambda mv: sched_sorter(mv[0], event_key)))
-    return match_videos
-
-
-
-def get_event_team_oprs(event_key, api_key) -> dict[Any, Any] | Any:
-    """ """
-    oprs = {}
-    try:
-        if tba_health() and not (api_key == None or api_key.strip() == ""):
-            logger.info(
-                f"Fetch https://www.thebluealliance.com/api/v3/event/{event_key}/oprs"
-            )
-            fetch_oprs = requests.get(
-                f"https://www.thebluealliance.com/api/v3/event/{event_key}/oprs",
-                timeout=20,
-                headers={"X-TBA-Auth-Key": api_key},
-            ).json()
-            if "oprs" in fetch_oprs:
-                for x, y in fetch_oprs["oprs"].items():
-                    oprs |= {int(x.removeprefix("frc")): round(float(y), 1)}
-        else:
-            logger.error("Error: no wifi or tba cache or invalid api key")
-            return {}
-        return oprs
-    except Exception as e:
-        logger.error(exception_format(e))
-        return {}
-
 
 def invert_jeson(jeson: dict) -> dict:
     result = {}
@@ -270,194 +212,12 @@ def invert_jeson(jeson: dict) -> dict:
             result.setdefault(k21, {})[k] = k22
     return result
 
-
-def get_tba_coprs(event_key, api_key, config_data) -> dict:
-    coprs = {}
-    try:
-        if tba_health() and not (api_key == None or api_key.strip() == ""):
-            logger.info(
-                f"Fetch https://www.thebluealliance.com/api/v3/event/{event_key}/coprs"
-            )
-            coprs = requests.get(
-                f"https://www.thebluealliance.com/api/v3/event/{event_key}/coprs",
-                timeout=20,
-                headers={"X-TBA-Auth-Key": api_key},
-            ).json()
-            coprs = invert_jeson(coprs)
-            for team in list(coprs.keys()):
-                coprs[int(team.removeprefix("frc"))] = coprs.pop(team)
-            for team in list(coprs.keys()):
-                for cop in list(coprs[team].keys()):
-                    if cop not in config_data["copr"]:
-                        del coprs[team][cop]
-                    else:
-                        coprs[team][cop] = round(coprs[team][cop], 1)
-        else:
-            logger.error("Error: no wifi or tba cache or invalid api key")
-            return {}
-        return coprs
-    except Exception as e:
-        logger.error(exception_format(e))
-        return {}
-
-
-def get_tba_opr(event_key, api_key, year, teams) -> dict:
-    """returns a dictionary of each team to their cooresponding opr at their last competition"""
-    oprs = {}
-    try:
-    
-        if (
-            tba_health()
-            and not (api_key == None or api_key.strip() == "")
-        ):
-            for team in teams:
-                opr = 0.0
-                logger.info(
-                    f"Fetch: https://www.thebluealliance.com/api/v3/team/frc{team}/events/{year}"
-                )
-                events = requests.get(
-                    f"https://www.thebluealliance.com/api/v3/team/frc{team}/events/{year}",
-                    timeout=20,
-                    headers={"X-TBA-Auth-Key": api_key},
-                ).json()  # get events that team was in
-                curr_date = date.today().strftime("%Y-%m-%d")
-                latest_not_over = "0000-00-00"
-                latest_no_event = None
-                for event in events:
-                    if (
-                        event["start_date"] < curr_date
-                        and event["key"] != event_key
-                        and event["start_date"] > latest_not_over
-                        and not (event["event_type"] in [4, 99])
-                    ):  # 99 => offseason, 4 => einstein
-                        latest_not_over = event["start_date"]
-                        latest_no_event = event
-                if latest_no_event:
-                    logger.info(
-                        f"Fetch: https://www.thebluealliance.com/api/v3/event/{latest_no_event["key"]}/oprs"
-                    )
-                    try:
-                        opr = float(
-                            requests.get(
-                                f"https://www.thebluealliance.com/api/v3/event/{latest_no_event["key"]}/oprs",
-                                timeout=20,
-                                headers={"X-TBA-Auth-Key": api_key},
-                            ).json()["oprs"][f"frc{team}"]
-                        )  # get the teams opr from that event
-                    except KeyError:
-                        opr = 0.0
-                oprs |= {int(team): round(opr, 1)}
-        else:
-            logger.error("Error: no wifi or tba cache or invalid api key")
-            return {}
-        return oprs
-    except Exception as e:
-        logger.error(exception_format(e))
-        return {}
-    
-def get_tba_images(api_key, year, teams) -> None:
-    for team in teams:
-        logger.info(
-            f"Fetch: https://www.thebluealliance.com/api/v3/team/frc{team}/media/{year}"
-        )
-        pics = requests.get(
-            f"https://www.thebluealliance.com/api/v3/team/frc{team}/media/{year}",
-            timeout=20,
-            headers={"X-TBA-Auth-Key": api_key},
-        ).json()
-        for i, pic in enumerate(pics):
-            output_image_name = PathUtils.relative_to_origin("photos", f"{team}-tba-{i}")
-            if pic["type"] in ["avatar", "instagram-image"] or os.path.exists(f"{output_image_name}.png") or os.path.exists(f"{output_image_name}.jpeg"): continue
-            if "details" in pic and "image_url" in pic["details"] and pic["details"]["image_url"] is not None:
-                img_src = pic["details"]["image_url"]
-                output_image_name = output_image_name.with_suffix(os.path.splitext(img_src)[1])
-                try:
-                    logger.info(f"Fetch: {img_src}")
-                    response = requests.get(img_src, timeout=5, headers={
-                        "User-Agent": "curl/7.88.1", # pretend to be curl to avoid 429
-                        "Accept": "*/*"
-                    }, allow_redirects=False)
-                    response.raise_for_status()
-                except requests.exceptions.HTTPError as e:
-                    logger.info(f"Error downloading image: {e}")
-                    continue
-                with open(output_image_name, "wb") as w:
-                    for chunk in response.iter_content(chunk_size=8192):
-                        w.write(chunk)
-                logger.info(f"Downloaded image {output_image_name} from {img_src}")
-            elif pic["direct_url"].strip():
-                img_src = pic["direct_url"]
-                if pic["type"] == "onshape":
-                    output_image_name = output_image_name.with_suffix(".png")
-                else:
-                    output_image_name = output_image_name.with_suffix(os.path.splitext(img_src)[1])
-                try:
-                    logger.info(f"Fetch: {img_src}")
-                    response = requests.get(img_src, timeout=5, headers={
-                        "User-Agent": "curl/7.88.1", # pretend to be curl to avoid 429
-                        "Accept": "*/*"
-                    }, allow_redirects=False)
-                    response.raise_for_status()
-                except requests.exceptions.HTTPError as e:
-                    logger.info(f"Error downloading image: {e}")
-                    continue
-                with open(output_image_name, "wb") as w:
-                    for chunk in response.iter_content(chunk_size=8192):
-                        w.write(chunk)
-                logger.info(f"Downloaded image {output_image_name} from {img_src}")
-            elif "details" in pic and "base64Image" in pic["details"]:
-                img_src = pic["details"]["base64Image"]
-                img_data = base64.b64decode(img_src)
-                if "PNG" in img_data.decode(errors="replace"):
-                    output_image_name = output_image_name.with_suffix(".png")
-                else:
-                    output_image_name = output_image_name.with_suffix(".jpeg")
-                with open(output_image_name, "wb") as w:
-                    w.write(img_data)
-                logger.info(f"Saved image {output_image_name} from b64 {img_src}")
-
 def get_num_team_pics(team, photo_dir) -> int:
     return len(list(
         Path(photo_dir).glob(
             f"{team}*.*"
         )
     ))
-
-
-def get_tba_ranks(event_key, api_key, teams) -> dict:
-    """returns a dictionary mapping each team to a tuple of their rank and rps"""
-    try:
-        if tba_health() and not (
-            api_key == None or api_key.strip() == ""
-        ):  # prioritize live fetch for ranks because they update quickly
-            logger.info(
-                f"Fetch: https://www.thebluealliance.com/api/v3/event/{event_key}/rankings"
-            )
-            ranks = requests.get(
-                f"https://www.thebluealliance.com/api/v3/event/{event_key}/rankings",
-                timeout=20,
-                headers={"X-TBA-Auth-Key": api_key},
-            ).json()
-        else:
-            logger.error("Error: no wifi or tba cache or invalid api key")
-            return {}
-
-        return dict(
-            map(
-                lambda x: (
-                    x,
-                    next(iter([
-                        (t["rank"], t["sort_orders"][0])
-                        for t in ranks["rankings"]
-                        if t["team_key"] == f"frc{x}"
-                    ]), (0, 0.0)),
-                ),
-                teams,
-            )
-        )
-    except Exception as e:
-        logger.error(exception_format(e))
-        return {}
     
 def get_tba_events(key, year, team) -> list[dict]:
     logger.info(f"Fetch: https://www.thebluealliance.com/api/v3/team/frc{team}/events/{year}")
@@ -478,104 +238,6 @@ def get_tba_events(key, year, team) -> list[dict]:
                 "week": event["week"]
             })
     return events
-
-class TBADataStatic:
-    def __init__(
-        self,
-        teams=[],
-        team_info = {},
-        schedule={},
-        opr={},
-    ):
-        self.teams = teams
-        self.team_info = team_info
-        self.schedule = schedule
-        self.oprs = opr
-
-class TBADataDynamic:
-    def __init__(
-        self,
-        ranks={},
-        copr={},
-        curr_oprs={},
-        videos={},
-    ):
-        self.ranks = ranks
-        self.oprs = curr_oprs
-        self.copr = copr
-        self.videos = videos
-
-
-def load_tba_data_static(event_key, api_key, year, last_opr_disabled) -> TBADataStatic:
-    """Loads up the teams and schedule for `event_key` and returns a tuple (teams, schedule)"""
-    if (not tba_health()) or (api_key == None or api_key.strip() == ""):
-        raise Exception("Error: no wifi or tba cache or invalid api key")
-    logger.info(
-        f"Fetch: https://www.thebluealliance.com/api/v3/event/{event_key}/teams"
-    )
-    teamJSON = requests.get(
-        f"https://www.thebluealliance.com/api/v3/event/{event_key}/teams",
-        timeout=20,
-        headers={"X-TBA-Auth-Key": api_key},
-    ).json()
-    teams = [x["team_number"] for x in teamJSON]
-    team_info = {
-        x["team_number"]: {
-            "Country": x["country"],
-            "State": x["state_prov"],
-            "City": x["city"],
-            "Name": x["nickname"], # x["name"] is used for sponsors
-            "School": x["school_name"],
-            "RookieYear": x["rookie_year"],
-            "PostalCode": x["postal_code"], # ???
-            "Website": x["website"]
-        } for x in teamJSON
-    }
-    logger.info(
-        f"Fetch: https://www.thebluealliance.com/api/v3/event/{event_key}/matches"
-    )
-    schedJson = requests.get(
-        f"https://www.thebluealliance.com/api/v3/event/{event_key}/matches",
-        timeout=20,
-        headers={"X-TBA-Auth-Key": api_key},
-    ).json()
-
-    schedule = sorted(
-        [
-            {
-                "k": x["key"],
-                "r": list(
-                    map(
-                        lambda team: team.removeprefix("frc"),
-                        x["alliances"]["red"]["team_keys"],
-                    )
-                ),
-                "b": list(
-                    map(
-                        lambda team: team.removeprefix("frc"),
-                        x["alliances"]["blue"]["team_keys"],
-                    )
-                ),
-            }
-            for x in schedJson
-        ],
-        key=lambda m: sched_sorter(m['k'], event_key),
-    )
-
-    return TBADataStatic(
-        teams,
-        team_info,
-        schedule,
-        get_tba_opr(event_key, api_key, year, teams) if not last_opr_disabled else {},
-    )
-
-def load_tba_data_dynamic(event_key, api_key, config_data, teams_list) -> TBADataDynamic:
-    return TBADataDynamic(
-        get_tba_ranks(event_key, api_key, teams_list),
-        get_tba_coprs(event_key, api_key, config_data),
-        get_event_team_oprs(event_key, api_key),
-        get_event_videos(event_key, api_key)
-    )
 
 def is_iterable(x: Any) -> bool:
         try:

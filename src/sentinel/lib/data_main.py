@@ -261,20 +261,20 @@ class Processor:
         self, disable_last_opr,
         static_data_loaders: datasources.StaticDataSupplier,
         dynamic_data_loaders: datasources.DynamicDataSupplier,
+        pred_data_loaders: datasources.RemDataPredictSupplier,
         year, config_data, load_from_cache=True
     ) -> None:
         self.static_data_loaders = static_data_loaders
         self.dynamic_data_loaders = dynamic_data_loaders
+        self.pred_data_loaders = pred_data_loaders
         self.disable_last_opr = disable_last_opr
         self.static_data = datasources.RemDataStatic()
         self.dyn_data = datasources.RemDataDynamic()
+        self.pred_data = datasources.RemDataPredict()
         self.event_key = ""
         self.year = year
         self.__teams: dict[int, TeamStruct] = {}
-        self.__sb = statbotics.Statbotics()
         self.has_sched_data = False
-        self.__sb_epas = {}
-        self.__sb_matches = []
         self.__matches = {}
         self.config_data = config_data
         self.__load_in_event_data = Event[Callable[[], None]]("Load in event data")
@@ -339,11 +339,12 @@ class Processor:
                 "Predict_Red_Score",
                 "Predict_Blue_Score",
                 "Predict_Winner",
-                "Statbotics_winner",
-                "Statbotics_red_win_prob",
-                "Statbotics_red_Score",
-                "Statbotics_blue_Score",
-                "Statbotics_est_rps",
+                "RemPredict_winner",
+                "RemPredict_red_win_prob",
+                "RemPredict_red_Score",
+                "RemPredict_blue_Score",
+                "RemPredict_est_rps_red",
+                "RemPredict_est_rps_blue",
             ],
             "matches_depth_predictions": [
                 "attr_name",
@@ -433,11 +434,12 @@ class Processor:
                     Predict_Red_Score REAL,
                     Predict_Blue_Score REAL,
                     Predict_Winner TEXT,
-                    Statbotics_winner TEXT,
-                    Statbotics_red_win_prob REAL,
-                    Statbotics_red_Score REAL,
-                    Statbotics_blue_Score REAL,
-                    Statbotics_est_rps INT
+                    RemPredict_winner TEXT,
+                    RemPredict_red_win_prob REAL,
+                    RemPredict_red_Score REAL,
+                    RemPredict_blue_Score REAL,
+                    RemPredict_est_rps_red REAL,
+                    RemPredict_est_rps_blue REAL
                 );
 
                 DROP TABLE IF EXISTS matches_depth_predictions;
@@ -520,12 +522,12 @@ class Processor:
                 epas[row_dict["Team"]] = row_dict["EPA"]
 
             (
-                self.tba_data_static.teams,
-                self.tba_data_static.team_info,
-                self.tba_data_static.oprs,
-                self.tba_data_dyn.oprs,
-                self.tba_data_dyn.videos,
-                self.__sb_epas,
+                self.static_data.teams,
+                self.static_data.team_info,
+                self.static_data.oprs,
+                self.dyn_data.oprs,
+                self.dyn_data.videos,
+                self.pred_data.points_added,
             ) = (teams, team_info, last_oprs, oprs, videos, epas)
 
             # LOAD SCHEDULE
@@ -545,7 +547,7 @@ class Processor:
                     list(map(int, blue)),
                 )
                 matches.append(entry)
-            self.tba_data_static.schedule = datasources.EventSchedule(matches)
+            self.static_data.schedule = datasources.EventSchedule(matches)
             if len(rows) > 0:
                 self.has_sched_data = True
 
@@ -558,7 +560,7 @@ class Processor:
             return
         try:
             logger.info("Loading TBA data...")
-            self.tba_data_static = datasources.load_static_data(self.static_data_loaders, self.event_key, self.year, self.disable_last_opr)
+            self.static_data = datasources.load_static_data(self.static_data_loaders, self.event_key, self.year, self.disable_last_opr)
             Event.current_handle_index_progress = 1
             self.has_sched_data = True
         except Warning as w:
@@ -577,8 +579,8 @@ class Processor:
             return
         try:
             logger.info("Loading TBA data...")
-            self.tba_data_dyn = datasources.load_dyn_data(self.dynamic_data_loaders, self.event_key, self.config_data["copr"], self.static_data.teams)
-            Event.current_handle_index_progress = 0.33
+            self.dyn_data = datasources.load_dyn_data(self.dynamic_data_loaders, self.event_key, self.config_data["copr"], self.static_data.teams)
+            Event.current_handle_index_progress = 0.5
         except Warning as w:
             logger.warning(
                 f"Warning fetching remote data: {apputils.exception_format(w)}"
@@ -587,35 +589,20 @@ class Processor:
             logger.error(f"Error fetching remote data: {apputils.exception_format(e)}")
         try:
             logger.info("Loading Statbotics EPAs...")
-            self.__sb_epas = {
-                s["team"]: round(s["epa"]["total_points"]["mean"], 1)
-                for s in self.__sb.get_team_events(
-                    event=self.event_key, limit=1000, fields=["team", "epa"]
-                )
-            }
-            Event.current_handle_index_progress = 0.66  # no
+            self.pred_data = datasources.load_pred_data(self.pred_data_loaders, self.event_key)
+            Event.current_handle_index_progress = 1  # no
         except Warning as w:
             logger.warning(
                 f"Warning fetching EPA data: {apputils.exception_format(w)}"
             )
         except Exception as e:
             logger.error(f"Error fetching EPA data: {apputils.exception_format(e)}")
-        try:
-            logger.info("Loading Statbotics match data...")
-            self.__sb_matches = self.__sb.get_matches(event=self.event_key)
-            Event.current_handle_index_progress = 1.0
-        except Warning as w:
-            logger.warning(
-                f"Warning fetching Statbotics match data: {apputils.exception_format(w)}"
-            )
-        except Exception as e:
-            logger.error(f"Error fetching Statbotics match data: {apputils.exception_format(e)}")
 
     def __write_match_schedule_file(self):
         """ Writes match schedule to the matches table """
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
             matches = []
-            for i, match in enumerate(self.tba_data_static.schedule.matches):
+            for i, match in enumerate(self.static_data.schedule.matches):
                 matches.append(
                     {
                         "MatchIdx": i + 1,
@@ -655,9 +642,9 @@ class Processor:
     def __write_teams_file(self):
         """ Write teams to the teams table """
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
-            for i, team in enumerate(self.tba_data_static.teams):
+            for i, team in enumerate(self.static_data.teams):
                 Event.current_handle_index_progress = i / len(
-                    self.tba_data_static.teams
+                    self.static_data.teams
                 )
                 data = asdict(self.static_data.team_info[team])
                 conn.execute(
@@ -671,10 +658,10 @@ class Processor:
     def __write_team_tba_data_file(self):
         """ write tba statistics (rank/rp/opr/etc.) for each team into the teams table """
         df = []
-        for team in self.tba_data_static.teams:
+        for team in self.static_data.teams:
             rank, avg_rp = (
-                (self.tba_data_dyn.ranks[team].rank, self.tba_data_dyn.ranks[team].avg_rp)
-                if team in self.tba_data_dyn.ranks
+                (self.dyn_data.ranks[team].rank, self.dyn_data.ranks[team].avg_rp)
+                if team in self.dyn_data.ranks
                 else (None, None)
             )
             df.append(
@@ -683,17 +670,17 @@ class Processor:
                     "Rank": rank,
                     "Average_RP": avg_rp,
                     "OPR": (
-                        self.tba_data_dyn.oprs[team]
-                        if team in self.tba_data_dyn.oprs
+                        self.dyn_data.oprs[team]
+                        if team in self.dyn_data.oprs
                         else None
                     ),
                     "Last_OPR": (
-                        self.tba_data_static.oprs[team]
-                        if team in self.tba_data_static.oprs
+                        self.static_data.oprs[team]
+                        if team in self.static_data.oprs
                         else None
                     ),
                     "Match_Videos": (
-                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: int(team) in x[1].teams, self.tba_data_dyn.videos.items())))
+                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: int(team) in x[1].teams, self.dyn_data.videos.items())))
                     )
                 }
             )
@@ -725,8 +712,8 @@ class Processor:
         df = []
 
         def get_coprs_safe(team: int) -> dict[str, float]:
-            if team in self.tba_data_dyn.coprs:
-                return self.tba_data_dyn.coprs[team]
+            if team in self.dyn_data.coprs:
+                return self.dyn_data.coprs[team]
             else:
                 return (
                     {c: 0.0 for c in self.config_data["copr"]}
@@ -772,7 +759,7 @@ class Processor:
     def __write_match_predictions_file(self):
         """ add score predictions to matches table """
         df = []
-        for match in self.tba_data_static.schedule.matches:
+        for match in self.static_data.schedule.matches:
             score = [
                 self.__get_match_pred_score(match, "b"),
                 self.__get_match_pred_score(match, "r"),
@@ -823,12 +810,11 @@ class Processor:
     def __write_statbotics_analytics(self):
         """ Write statbotics stats for each match to the matches table """
         df = []
-        for match in self.__sb_matches:
+        for mkey, mval in self.pred_data.match_preds.items():
             df.append(
                 {
-                    "Match": match["key"],
-                }
-                | match["pred"]
+                    "Match": mkey,
+                } | mval.to_dict()
             )
         if len(df) <= 0:
             logger.warning("No matches, skipping statbotics analysis")
@@ -836,18 +822,13 @@ class Processor:
         Event.current_handle_index_progress = 0.5
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
             fields_to_write = list(df[0].keys())
-            rp_keys = [field for field in fields_to_write if "rp" in field]
-            est_rps = sum([float(fields_to_write[x]) for x in rp_keys])
-            for field in fields_to_write: fields_to_write.remove(field)
-            fields_to_write.append("est_rps")
-            match["est_rps"] = est_rps
             fields_to_write.remove("Match")
-            fields_to_write = [x for x in fields_to_write if f"Statbotics_{x}" in self.sql_fields["matches"]]
+            fields_to_write = [x for x in fields_to_write if f"RemPredict_{x}" in self.sql_fields["matches"]]
             for match in df:
                 conn.execute(
                     f"""
                     UPDATE matches
-                    SET {", ".join([f"Statbotics_{x} = ?" for x in fields_to_write])}
+                    SET {", ".join([f"RemPredict_{x} = ?" for x in fields_to_write])}
                     WHERE Match = ?
                 """,
                     [*([match[x] for x in fields_to_write]), match["Match"]],
@@ -858,9 +839,9 @@ class Processor:
     def __write_statbotics_epa(self):
         """ Write epas to the teams table """
         with sqlite3.connect(PathUtils.file_set.data_db) as conn:
-            for i, team in enumerate(self.tba_data_static.teams):
+            for i, team in enumerate(self.static_data.teams):
                 Event.current_handle_index_progress = i / len(
-                    self.tba_data_static.teams
+                    self.static_data.teams
                 )
                 conn.execute(
                     f"""
@@ -869,7 +850,7 @@ class Processor:
                     WHERE Team = ?
                 """,
                     (
-                        self.__sb_epas[team] if team in self.__sb_epas else 0,
+                        self.pred_data.points_added[team] if team in self.pred_data.points_added else 0,
                         team,
                     ),
                 )
@@ -886,7 +867,7 @@ class Processor:
                         "Match": next(
                             (
                                 x.k
-                                for x in self.tba_data_static.schedule.matches
+                                for x in self.static_data.schedule.matches
                                 if str(int(k)) in x.k # TODO: what is this?
                             ),
                             f"practice_{int(k)}",
@@ -919,7 +900,7 @@ class Processor:
     def __write_match_depth_predictions(self):
         """ write matches_depth_predictions table """
         df = []
-        for match in self.tba_data_static.schedule.matches:
+        for match in self.static_data.schedule.matches:
             for color in ["b", "r"]:
                 for i in range(3):
                     team = (match.r if color == 'r' else match.b)[i]
@@ -928,25 +909,25 @@ class Processor:
                         "Color": color,
                         "Team": team,
                         "OPR": (
-                            self.tba_data_dyn.oprs[int(team)]
-                            if len(self.tba_data_dyn.oprs) > 0
-                            and int(team) in self.tba_data_dyn.oprs
+                            self.dyn_data.oprs[int(team)]
+                            if len(self.dyn_data.oprs) > 0
+                            and int(team) in self.dyn_data.oprs
                             else 0.0
                         ),
                         "EPA": (
-                            self.__sb_epas[int(team)]
-                            if len(self.__sb_epas) > 0 and int(team) in self.__sb_epas
+                            self.pred_data.points_added[int(team)]
+                            if len(self.pred_data.points_added) > 0 and int(team) in self.pred_data.points_added
                             else 0.0
                         ),
                     }
                     for copr in self.config_data["copr"]:
                         val = 0.0
                         if (
-                            len(self.tba_data_dyn.coprs) > 0
-                            and int(team) in self.tba_data_dyn.coprs
-                            and copr in self.tba_data_dyn.coprs[int(team)]
+                            len(self.dyn_data.coprs) > 0
+                            and int(team) in self.dyn_data.coprs
+                            and copr in self.dyn_data.coprs[int(team)]
                         ):
-                            val = self.tba_data_dyn.coprs[int(team)][copr]
+                            val = self.dyn_data.coprs[int(team)][copr]
                         dat |= {copr: val}
                     if team in self.__teams:
                         teamO = self.__teams[team].output_dict(self.config_data)
@@ -1040,8 +1021,8 @@ class Processor:
     def __get_percent_scouted(self) -> float:
         """gets the percentage of teams scouted in the current comp"""
         return round(
-            len([x for x in self.__teams.keys() if x in self.tba_data_static.teams])
-            / len(self.tba_data_static.teams),
+            len([x for x in self.__teams.keys() if x in self.static_data.teams])
+            / len(self.static_data.teams),
             2,  # use 2 because %
         )
 
@@ -1050,13 +1031,13 @@ class Processor:
         score = 0
         source_string = self.config_data["p-metric"]["source"]
         if source_string == "OPR":
-            score = self.tba_data_dyn.oprs[team]
+            score = self.dyn_data.oprs[team]
         elif source_string == "Last_OPR":
-            score = self.tba_data_static.oprs[team]
+            score = self.static_data.oprs[team]
         elif source_string in self.config_data["copr"]:
-            score = self.tba_data_dyn.coprs[team][source_string]
+            score = self.dyn_data.coprs[team][source_string]
         elif source_string == "EPA":
-            score = self.__sb_epas[team]
+            score = self.pred_data.points_added[team]
         elif team in self.__teams:
             score = self.__teams[team].output_dict(
                 self.config_data
@@ -1359,10 +1340,10 @@ class Processor:
         if not self.has_sched_data:
             return
 
-        if self.tba_data_static.teams == None or self.tba_data_static.schedule == None:
+        if self.static_data.teams == None or self.static_data.schedule == None:
             await self.__periodic_calls.fire(logger.info)
 
-        if self.tba_data_static.teams == None or self.tba_data_static.schedule == None:
+        if self.static_data.teams == None or self.static_data.schedule == None:
             raise Exception("Error: Missing TBA Key: Please add one in settings")
 
         self.__teams.clear()
@@ -1376,14 +1357,14 @@ class Processor:
         await self.__post_process_routine.fire(logger.info)
 
     def reload_match_videos(self):
-        self.tba_data_dyn.videos = self.dynamic_data_loaders.video_loader.get_match_videos(self.event_key)
-        for team in self.tba_data_static.teams:
+        self.dyn_data.videos = self.dynamic_data_loaders.video_loader.get_match_videos(self.event_key)
+        for team in self.static_data.teams:
             df = []
             df.append(
                 {
                     "Team": team,
                     "Match_Videos": (
-                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: team in x[1].teams, self.tba_data_dyn.videos.items())))
+                        "|".join(map(lambda x: f"\"{x[0]}\":\"{x[1].link}\"", filter(lambda x: team in x[1].teams, self.dyn_data.videos.items())))
                     )
                 }
             )

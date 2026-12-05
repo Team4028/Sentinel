@@ -1294,7 +1294,7 @@ def main(ret = False) -> None | Flask:
         team = int(app.config["TEAM"])
         if not processor.has_sched_data:
             return jsonify([""] * app.config["NEXT_N_MATCHES_NUMBER"])
-        for m in processor.tba_data_static.schedule.matches:
+        for m in processor.static_data.schedule.matches:
             if foundit:
                 if (
                     len(next_3) >= app.config["NEXT_N_MATCHES_NUMBER"]
@@ -1412,7 +1412,7 @@ def main(ret = False) -> None | Flask:
         _match = request.args.get("mkey", "")
         if not processor.has_sched_data:
             return jsonify({"k": "", "r": [""] * 3, "b": [""] * 3})
-        for mat in processor.tba_data_static.schedule.matches:
+        for mat in processor.static_data.schedule.matches:
             if mat.k == _match:
                 return jsonify(
                     {
@@ -1437,7 +1437,7 @@ def main(ret = False) -> None | Flask:
         """returns the list of matches in the currently loaded competition"""
         if not processor.has_sched_data:
             return jsonify([])
-        return jsonify(list(map(lambda m: m.k, processor.tba_data_static.schedule.matches)))
+        return jsonify(list(map(lambda m: m.k, processor.static_data.schedule.matches)))
 
 
     @app.get("/events-from-team")
@@ -1714,7 +1714,7 @@ def main(ret = False) -> None | Flask:
         for team in teams:
             if not apputils.can_cast(team, int):
                 continue
-            if int(team) in processor.tba_data_static.teams:
+            if int(team) in processor.static_data.teams:
                 sum += processor.get_team_pred_score(team)
         return jsonify({"score": round(sum)})
 
@@ -1725,7 +1725,7 @@ def main(ret = False) -> None | Flask:
         return render_template_style(
             "multi-team-view.html",
             teams=(
-                sorted([int(x) for x in processor.tba_data_static.teams])
+                sorted([int(x) for x in processor.static_data.teams])
                 if processor.has_sched_data
                 else []
             ),
@@ -1876,7 +1876,7 @@ def main(ret = False) -> None | Flask:
             teams=(
                 filter(
                     lambda x: x != int(app.config["TEAM"]),
-                    sorted([int(x) for x in processor.tba_data_static.teams]),
+                    sorted([int(x) for x in processor.static_data.teams]),
                 )
                 if processor.has_sched_data
                 else []

@@ -124,9 +124,6 @@ class MatchVideoSupplier(ABC):
     def get_match_videos(self, event_key: str) -> dict[str, MatchVideo]:
         pass
 
-
-
-
 @dataclass
 class RemDataStatic:
     teams: list[int] = field(default_factory=list)
@@ -175,4 +172,49 @@ def load_dyn_data(loaders: DynamicDataSupplier,
         loaders.opr_loader.get_event_oprs(event_key),
         loaders.copr_loader.get_coprs(event_key, copr_keys),
         loaders.video_loader.get_match_videos(event_key)
+    )
+
+########################
+#      PREDICTIONS
+########################
+@dataclass
+class MatchPrediction:
+    winner: str
+    win_prob_red: float
+    score_red: float
+    score_blue: float
+    est_rps_red: float
+    est_rps_blue: float
+
+    def to_dict(self):
+        return {
+            "winner": self.winner,
+            "red_win_prob": self.win_prob_red,
+            "red_Score": self.score_red,
+            "blue_Score": self.score_blue,
+            "est_rps_red": self.est_rps_red,
+            "est_rps_blue": self.est_rps_blue,
+        }
+
+
+class MatchPredictionSupplier(ABC):
+    @abstractmethod
+    def get_match_preds(self, event_key: str) -> dict[str, MatchPrediction]:
+        pass
+
+@dataclass
+class RemDataPredict:
+    points_added: dict[int, float]
+    match_preds: dict[str, MatchPrediction]
+
+
+@dataclass
+class RemDataPredictSupplier:
+    points_added_loader: CurrentEstimatedScoreSupplier
+    match_preds_loader: MatchPredictionSupplier
+
+def load_pred_data(loaders: RemDataPredictSupplier, event_key: str):
+    return RemDataPredict(
+        loaders.points_added_loader.get_event_oprs(event_key),
+        loaders.match_preds_loader.get_match_preds(event_key)
     )

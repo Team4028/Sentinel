@@ -65,7 +65,7 @@ jobs:
             - name: Upload artifact
               uses: actions/upload-pages-artifact@v5
               with:
-                path: './pages'
+                path: './docs/pages'
             - name: Deploy pages
               id: deployment
               uses: actions/deploy-pages@v5

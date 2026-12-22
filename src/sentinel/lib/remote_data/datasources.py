@@ -204,8 +204,8 @@ class MatchPredictionSupplier(ABC):
 
 @dataclass
 class RemDataPredict:
-    points_added: dict[int, float]
-    match_preds: dict[str, MatchPrediction]
+    points_added: dict[int, float] = field(default_factory=dict)
+    match_preds: dict[str, MatchPrediction] = field(default_factory=dict)
 
 
 @dataclass

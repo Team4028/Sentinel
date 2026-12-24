@@ -5,7 +5,7 @@ Submodules
 ----------
 
 src.sentinel.app module
---------------
+------------------------
 
 .. automodule:: src.sentinel.app
    :members:
@@ -13,7 +13,7 @@ src.sentinel.app module
    :undoc-members:
 
 src.sentinel.apputils module
--------------------
+----------------------------
 
 .. automodule:: src.sentinel.apputils
    :members:
@@ -21,7 +21,7 @@ src.sentinel.apputils module
    :undoc-members:
 
 src.sentinel.auth module
----------------
+------------------------
 
 .. automodule:: src.sentinel.auth
    :members:
@@ -29,7 +29,7 @@ src.sentinel.auth module
    :undoc-members:
 
 src.sentinel.endpoint\_schemas module
-----------------------------
+--------------------------------------
 
 .. automodule:: src.sentinel.endpoint_schemas
    :members:
@@ -37,7 +37,7 @@ src.sentinel.endpoint\_schemas module
    :undoc-members:
 
 Module contents
----------------
+-----------------
 
 .. automodule:: src
    :members:

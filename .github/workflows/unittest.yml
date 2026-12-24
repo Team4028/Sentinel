@@ -2,22 +2,20 @@ name: Test And Document
 
 on:
     push:
-        branches: ['main', 'stable']
+        branches: ['main', 'stable'] # auto run on main and stable
+    workflow_call: # can get called by other workflows
     workflow_dispatch:
-    workflow_call:
 
 permissions:
     id-token: write
     pages: write
 
 concurrency:
-    group: "pages"
+    group: "pages" # lock gh pages builds
     cancel-in-progress: false
 
 jobs:
     test-and-doc:
-
-        if: github.event_name != 'push' || github.event.before != '0000000000000000000000000000000000000000'
 
         runs-on: ubuntu-latest
 

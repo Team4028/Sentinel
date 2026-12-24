@@ -28,8 +28,8 @@ jobs:
 
     build-and-release:
         name: Build Docker images -- ${{inputs.version}}
-        runs-on: ubuntu-latest # ofc
-        needs: test
+        runs-on: ubuntu-latest
+        needs: test # only run release after test
 
         steps:
             - name: Check out repo
@@ -63,12 +63,9 @@ jobs:
               # copy all of the necessary files from the repo to the runner
               run: |
                   cp ./compose.yaml scouting-app
-                  cp ./compose/.env scouting-app/.env
-                  cp ./compose/run.sh scouting-app/run.sh
-                  cp ./compose/mount.bat scouting-app/mount.bat
+                  cp ./compose/. scouting-app/
                   chmod +x scouting-app/run.sh
-                  cp ./compose/run.bat scouting-app/run.bat
-                  cp ./grafana-dashboard/grafana.ini scouting-app/grafana-dashboard/grafana.ini
+                  cp ./grafana-dashboard/. scouting-app/grafana-dashboard/
                   zip -r sentinel.zip scouting-app/
 
             - name: Create Release

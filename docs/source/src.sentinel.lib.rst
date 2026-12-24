@@ -43,3 +43,10 @@ Module contents
    :members:
    :show-inheritance:
    :undoc-members:
+
+Subpackages
+-----------
+.. toctree::
+   :maxdepth: 8
+
+   src.sentinel.lib.remote_data

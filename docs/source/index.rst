@@ -22,7 +22,7 @@ Diagram
 
 .. toctree::
     :hidden:
-    :maxdepth: 2
+    :maxdepth: 8
 
     download
     modules

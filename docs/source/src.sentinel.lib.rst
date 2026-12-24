@@ -1,11 +1,11 @@
 src.sentinel.lib package
-===============
+========================
 
 Submodules
 ----------
 
 src.sentinel.lib.bs module
------------------
+---------------------------
 
 .. automodule:: src.sentinel.lib.bs
    :members:
@@ -13,7 +13,7 @@ src.sentinel.lib.bs module
    :undoc-members:
 
 src.sentinel.lib.data\_config module
----------------------------
+-------------------------------------
 
 .. automodule:: src.sentinel.lib.data_config
    :members:
@@ -21,7 +21,7 @@ src.sentinel.lib.data\_config module
    :undoc-members:
 
 src.sentinel.lib.data\_main module
--------------------------
+----------------------------------
 
 .. automodule:: src.sentinel.lib.data_main
    :members:
@@ -29,7 +29,7 @@ src.sentinel.lib.data\_main module
    :undoc-members:
 
 src.sentinel.lib.mesh module
--------------------
+-----------------------------
 
 .. automodule:: src.sentinel.lib.mesh
    :members:

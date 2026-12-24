@@ -10,7 +10,7 @@
 Copy the [grafana-dashboard/grafana.ini](https://github.com/Team4028/Sentinel/blob/main/grafana-dashboard/grafana.ini) file into the file at the below location, depending on OS
 - windows: \<GRAFANA_INSTALL_LOCATION>\conf\defaults.ini (ex. C:\Program Files\GrafanaLabs\grafana\conf\defaults.ini)
 - linux: /etc/grafana/grafana.ini or /usr/local/etc/grafana/grafana.ini
-- mac: /usr/local/etc/grafana/grafana.ini or /opt/homebrew/etc/grafana/grafana/ini
+- mac: /usr/local/etc/grafana/grafana.ini or /opt/homebrew/etc/grafana/grafana.ini
 
 ## $Data\text{ }Sources$
 While it's definitely easier to just make them from scratch, data sources can be imported by curling `/api/datasources` with the datasource JSON and bearer token:

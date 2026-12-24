@@ -1,11 +1,11 @@
 src.sentinel.tests package
-=================
+==========================
 
 Submodules
 ----------
 
 src.sentinel.tests.apptest module
-------------------------
+---------------------------------
 
 .. automodule:: src.sentinel.tests.apptest
    :members:
@@ -13,7 +13,7 @@ src.sentinel.tests.apptest module
    :undoc-members:
 
 src.sentinel.tests.libtest module
-------------------------
+----------------------------------
 
 .. automodule:: src.sentinel.tests.libtest
    :members:
